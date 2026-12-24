@@ -11,7 +11,6 @@ import { Badge } from "@/components/ui/Badge";
 import { Stat } from "@/components/ui/Stat";
 import {
   ageYearsFromISO,
-  batchEstimatedProductionKg,
   sumExpensesForBatch,
 } from "@/lib/engine";
 import { computeLotHealth, computeLotForecast } from "@/lib/intelligence";
@@ -85,11 +84,9 @@ export default function LotDetailPage() {
     scenarios: farm.scenarios,
   };
   const cost = sumExpensesForBatch(farmState, lot.id);
-  const prod = type
-    ? batchEstimatedProductionKg({ batch: lot, type, atISO: tISO, rainMm: projectedRainMm })
-    : 0;
   const health = computeLotHealth(farmState, lot.id, projectedRainMm);
   const forecast = computeLotForecast(farmState, lot.id, projectedRainMm);
+  const prod = forecast.yieldKg;
   const perTreeCost = lot.nbArbres > 0 ? cost / lot.nbArbres : 0;
   const yieldPerTree = lot.nbArbres > 0 ? prod / lot.nbArbres : 0;
   const lotTreatments = farm.treatments.filter((t) => t.lotId === lot.id);
@@ -132,7 +129,7 @@ export default function LotDetailPage() {
             icon={<Trees className="w-4 h-4" />}
           />
           <Stat
-            label="Production estimée"
+            label="Rendement prévu"
             value={formatProduction(prod, lotAge)}
             sub={prod > 0 ? `${formatNumber(yieldPerTree, 1)} kg/arbre` : undefined}
             icon={<Sprout className="w-4 h-4" />}

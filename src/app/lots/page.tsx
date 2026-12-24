@@ -9,13 +9,12 @@ import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/cn";
 import {
   ageYearsFromISO,
-  batchEstimatedProductionKg,
   sumExpensesForBatch,
 } from "@/lib/engine";
 import { formatAge, formatKg, formatMoneyDT, formatNumber, formatProduction } from "@/lib/format";
 import { todayISO } from "@/lib/derive";
 import { useFarmData } from "@/lib/useFarmData";
-import { computeLotHealth } from "@/lib/intelligence";
+import { computeLotForecast, computeLotHealth } from "@/lib/intelligence";
 import { useHistoricalRain } from "@/lib/useHistoricalRain";
 import type { StressLevel } from "@/lib/domain";
 import {
@@ -134,9 +133,6 @@ function LotRow({
 
   const type = typeById.get(lot.typeId);
   const age = ageYearsFromISO(lot.datePlantationISO, tISO);
-  const prod = type
-    ? batchEstimatedProductionKg({ batch: lot, type, atISO: tISO, rainMm })
-    : 0;
   const farmState = {
     settings: farm.settings,
     types: farm.types,
@@ -147,6 +143,8 @@ function LotRow({
     scenarios: farm.scenarios,
   };
   const health = computeLotHealth(farmState, lot.id, rainMm);
+  const forecast = computeLotForecast(farmState, lot.id, rainMm);
+  const prod = forecast.yieldKg;
   const cost = sumExpensesForBatch(farmState, lot.id);
 
   const maturity =

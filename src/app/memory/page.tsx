@@ -84,7 +84,12 @@ export default function MemoryPage() {
       dateISO: y.dateISO,
       type: "yield" as const,
       title: "Récolte enregistrée",
-      subtitle: y.note || undefined,
+      subtitle: [
+        y.note,
+        y.quantiteVendueKg !== undefined ? `${formatKg(y.quantiteVendueKg)} vendus` : undefined,
+        y.prixVenteUnitaire !== undefined ? `${formatMoneyDT(y.prixVenteUnitaire)} / kg` : undefined,
+        y.rendementHuilePct !== undefined ? `${y.rendementHuilePct}% huile` : undefined,
+      ].filter(Boolean).join(" · ") || undefined,
       lotId: y.lotId,
       lotName: farm.lots.find((l) => l.id === y.lotId)?.nom,
       amount: y.quantiteKg,

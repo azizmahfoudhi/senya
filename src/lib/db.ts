@@ -266,22 +266,30 @@ export async function listYields(): Promise<YieldRecord[]> {
 
 export async function createYield(input: Omit<YieldRecord, "id">) {
   const sb = supabaseBrowser();
-  const { data, error } = await sb
-    .from("yields")
-    .insert({
-      lot_id: input.lotId,
-      quantite_kg: input.quantiteKg,
-      annee: new Date(input.dateISO).getUTCFullYear().toString(),
-      date_iso: input.dateISO,
-      rendement_huile_pct: input.rendementHuilePct ?? null,
-      quantite_vendue_kg: input.quantiteVendueKg ?? null,
-      prix_vente_unitaire: input.prixVenteUnitaire ?? null,
-      note: input.note ?? null,
-    })
-    .select("*")
-    .single();
-  if (error) throw error;
-  return mapYield(data as any);
+  const fullPayload = {
+    lot_id: input.lotId,
+    quantite_kg: input.quantiteKg,
+    annee: new Date(input.dateISO).getUTCFullYear().toString(),
+    date_iso: input.dateISO,
+    rendement_huile_pct: input.rendementHuilePct ?? null,
+    quantite_vendue_kg: input.quantiteVendueKg ?? null,
+    prix_vente_unitaire: input.prixVenteUnitaire ?? null,
+    note: input.note ?? null,
+  };
+  let result = await sb.from("yields").insert(fullPayload).select("*").single();
+
+  if (result.error && (result.error.code === "PGRST204" || /column .* does not exist/i.test(result.error.message))) {
+    const { date_iso, ...corePayload } = fullPayload;
+    result = await sb.from("yields").insert({
+      lot_id: corePayload.lot_id,
+      quantite_kg: corePayload.quantite_kg,
+      annee: corePayload.annee,
+      note: corePayload.note,
+    }).select("*").single();
+  }
+
+  if (result.error) throw result.error;
+  return mapYield(result.data as any);
 }
 
 export async function deleteYield(id: UUID) {
@@ -302,9 +310,17 @@ export async function updateYield(id: UUID, input: Partial<Omit<YieldRecord, "id
   if (input.quantiteVendueKg !== undefined) payload.quantite_vendue_kg = input.quantiteVendueKg;
   if (input.prixVenteUnitaire !== undefined) payload.prix_vente_unitaire = input.prixVenteUnitaire;
   if (input.note !== undefined) payload.note = input.note;
-  
-  const { error } = await sb.from("yields").update(payload).eq("id", id);
-  if (error) throw error;
+
+  let result = await sb.from("yields").update(payload).eq("id", id);
+  if (result.error && (result.error.code === "PGRST204" || /column .* does not exist/i.test(result.error.message))) {
+    const fallbackPayload = { ...payload };
+    delete fallbackPayload.date_iso;
+    delete fallbackPayload.rendement_huile_pct;
+    delete fallbackPayload.quantite_vendue_kg;
+    delete fallbackPayload.prix_vente_unitaire;
+    result = await sb.from("yields").update(fallbackPayload).eq("id", id);
+  }
+  if (result.error) throw result.error;
 }
 
 export async function listScenarios(): Promise<Scenario[]> {
