@@ -134,10 +134,10 @@ function mapYield(r: any): YieldRecord {
     id: r.id,
     lotId: r.lot_id,
     quantiteKg: Number(r.quantite_kg),
-    dateISO: r.annee ? `${r.annee}-01-01` : "2000-01-01",
-    rendementHuilePct: r.rendement_huile_pct ? Number(r.rendement_huile_pct) : undefined,
-    quantiteVendueKg: r.quantite_vendue_kg ? Number(r.quantite_vendue_kg) : undefined,
-    prixVenteUnitaire: r.prix_vente_unitaire ? Number(r.prix_vente_unitaire) : undefined,
+    dateISO: r.date_iso ?? (r.annee ? `${r.annee}-01-01` : "2000-01-01"),
+    rendementHuilePct: r.rendement_huile_pct != null ? Number(r.rendement_huile_pct) : undefined,
+    quantiteVendueKg: r.quantite_vendue_kg != null ? Number(r.quantite_vendue_kg) : undefined,
+    prixVenteUnitaire: r.prix_vente_unitaire != null ? Number(r.prix_vente_unitaire) : undefined,
     note: r.note ?? undefined,
   };
 }
@@ -271,7 +271,8 @@ export async function createYield(input: Omit<YieldRecord, "id">) {
     .insert({
       lot_id: input.lotId,
       quantite_kg: input.quantiteKg,
-      annee: new Date(input.dateISO).getFullYear().toString(),
+      annee: new Date(input.dateISO).getUTCFullYear().toString(),
+      date_iso: input.dateISO,
       rendement_huile_pct: input.rendementHuilePct ?? null,
       quantite_vendue_kg: input.quantiteVendueKg ?? null,
       prix_vente_unitaire: input.prixVenteUnitaire ?? null,
@@ -293,7 +294,10 @@ export async function updateYield(id: UUID, input: Partial<Omit<YieldRecord, "id
   const sb = supabaseBrowser();
   const payload: any = {};
   if (input.quantiteKg !== undefined) payload.quantite_kg = input.quantiteKg;
-  if (input.dateISO !== undefined) payload.annee = new Date(input.dateISO).getFullYear().toString();
+  if (input.dateISO !== undefined) {
+    payload.annee = new Date(input.dateISO).getUTCFullYear().toString();
+    payload.date_iso = input.dateISO;
+  }
   if (input.rendementHuilePct !== undefined) payload.rendement_huile_pct = input.rendementHuilePct;
   if (input.quantiteVendueKg !== undefined) payload.quantite_vendue_kg = input.quantiteVendueKg;
   if (input.prixVenteUnitaire !== undefined) payload.prix_vente_unitaire = input.prixVenteUnitaire;

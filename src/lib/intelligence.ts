@@ -65,6 +65,15 @@ export function computeLotHealth(state: FarmState, lotId: UUID, rainMm?: number)
   const estimatedYield = batchEstimatedProductionKg({ batch: lot, type, atISO: nowISO, rainMm: rainMm ?? state.settings.pluviometrieAnnuelleMm });
   const theoreticalMax = lot.nbArbres * type.rendementMaxKgParArbre;
   let yieldScore = theoreticalMax > 0 ? (estimatedYield / theoreticalMax) * 100 : 0;
+  const latestYield = state.yields
+    .filter(y => y.lotId === lotId)
+    .sort((a, b) => b.dateISO.localeCompare(a.dateISO))[0];
+  if (latestYield) {
+    const latestYear = Number(latestYield.dateISO.slice(0, 4));
+    if (latestYear >= new Date().getFullYear() - 1) {
+      yieldScore = theoreticalMax > 0 ? (latestYield.quantiteKg / theoreticalMax) * 100 : yieldScore;
+    }
+  }
   // If lot is very young (age < 3), score shouldn't be 0, it should just be neutral 100 because it's growing perfectly if stars are 3+
   const growth = lot.etatCroissance ?? 3;
   if (estimatedYield === 0 && growth >= 3) {
@@ -180,6 +189,35 @@ function fallbackHealth(): HealthScore {
 }
 
 
+function getHistoricalYieldCalibration(state: FarmState, lot: Batch, type: import("@/lib/domain").TreeType, rainMm?: number): number {
+  const yields = state.yields
+    .filter(y => y.lotId === lot.id)
+    .sort((a, b) => b.dateISO.localeCompare(a.dateISO))
+    .slice(0, 4);
+
+  if (yields.length === 0) return 1;
+
+  let weightedRatio = 0;
+  let weightTotal = 0;
+  yields.forEach((record, index) => {
+    const year = Number(record.dateISO.slice(0, 4));
+    if (!Number.isFinite(year) || record.quantiteKg <= 0) return;
+    const modelAtHarvest = batchEstimatedProductionKg({
+      batch: lot,
+      type,
+      atISO: `${year}-11-01T00:00:00.000Z`,
+      rainMm,
+    });
+    if (modelAtHarvest <= 0) return;
+    const weight = Math.max(1, 4 - index);
+    const ratio = Math.min(1.5, Math.max(0.5, record.quantiteKg / modelAtHarvest));
+    weightedRatio += ratio * weight;
+    weightTotal += weight;
+  });
+
+  return weightTotal > 0 ? weightedRatio / weightTotal : 1;
+}
+
 /**
  * 2. Prediction Engine (Senya Forecasting Module)
  */
@@ -198,6 +236,7 @@ export function computeLotForecast(state: FarmState, lotId: UUID, rainMm?: numbe
   
   // 1. Base Expected Yield (from Gompertz engine) evaluated at harvest time!
   let predictedYield = batchEstimatedProductionKg({ batch: lot, type, atISO: harvestISO, rainMm: rainMm ?? state.settings.pluviometrieAnnuelleMm });
+  predictedYield *= getHistoricalYieldCalibration(state, lot, type, rainMm ?? state.settings.pluviometrieAnnuelleMm);
   
   // Adjust based on historical Farm Memory Yields
   const lotYields = state.yields.filter(y => y.lotId === lotId);
@@ -338,7 +377,10 @@ export function computeMultiYearForecast(state: FarmState, yearsToProject: numbe
     for (const lot of state.lots) {
       const type = state.types.find(t => t.id === lot.typeId);
       if (!type) continue;
-      totalYield += batchEstimatedProductionKg({ batch: lot, type, atISO: harvestISO, rainMm: state.settings.pluviometrieAnnuelleMm });
+      const modelYield = batchEstimatedProductionKg({ batch: lot, type, atISO: harvestISO, rainMm: state.settings.pluviometrieAnnuelleMm });
+      totalYield += i === 0
+        ? computeLotForecast(state, lot.id, state.settings.pluviometrieAnnuelleMm).yieldKg
+        : modelYield * getHistoricalYieldCalibration(state, lot, type, state.settings.pluviometrieAnnuelleMm);
     }
 
     // Coût total pour cette année (base + 2% inflation cumulative)

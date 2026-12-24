@@ -46,6 +46,7 @@ export default function MemoryPage() {
   const [yQuantite, setYQuantite] = React.useState("");
   const [yQuantiteVendue, setYQuantiteVendue] = React.useState("");
   const [yPrixVente, setYPrixVente] = React.useState("");
+  const [yRendementHuile, setYRendementHuile] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [editingEvent, setEditingEvent] = React.useState<MemoryEvent | null>(null);
 
@@ -113,6 +114,16 @@ export default function MemoryPage() {
       const totalQuantite = Number(yQuantite);
       const totalVendue = yQuantiteVendue ? Number(yQuantiteVendue) : undefined;
       const unitPrice = yPrixVente ? Number(yPrixVente) : undefined;
+      const rendementHuile = yRendementHuile ? Number(yRendementHuile) : undefined;
+      if (
+        totalQuantite < 0
+        || (totalVendue !== undefined && totalVendue > totalQuantite)
+        || (rendementHuile !== undefined && (rendementHuile < 0 || rendementHuile > 100))
+      ) {
+        alert("Vérifiez la quantité récoltée, la quantité vendue et le rendement huile (0-100%).");
+        setIsSubmitting(false);
+        return;
+      }
 
       if (editingEvent) {
         const id = editingEvent.id.slice(editingEvent.id.indexOf("-") + 1);
@@ -120,6 +131,7 @@ export default function MemoryPage() {
           quantiteKg: totalQuantite,
           quantiteVendueKg: totalVendue,
           prixVenteUnitaire: unitPrice,
+          rendementHuilePct: rendementHuile,
           dateISO: yDate,
         });
       } else {
@@ -135,6 +147,7 @@ export default function MemoryPage() {
               ? Number((totalVendue * prop).toFixed(2))
               : undefined,
             prixVenteUnitaire: unitPrice,
+            rendementHuilePct: rendementHuile,
           });
         }
       }
@@ -144,6 +157,7 @@ export default function MemoryPage() {
       setYQuantite("");
       setYQuantiteVendue("");
       setYPrixVente("");
+      setYRendementHuile("");
     } catch (err: unknown) {
       alert(
         "Erreur : " + (err instanceof Error ? err.message : "Impossible d'enregistrer.")
@@ -161,6 +175,7 @@ export default function MemoryPage() {
     if (yr) {
       setYQuantiteVendue(String(yr.quantiteVendueKg || ""));
       setYPrixVente(String(yr.prixVenteUnitaire || ""));
+      setYRendementHuile(String(yr.rendementHuilePct || ""));
     }
     setYDate(e.dateISO);
     if (e.lotId) setSelectedLotIds(new Set([e.lotId]));
@@ -412,7 +427,7 @@ export default function MemoryPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-muted">Qté vendue (kg)</label>
                   <Input
@@ -431,6 +446,18 @@ export default function MemoryPage() {
                     min="0"
                     value={yPrixVente}
                     onChange={(e) => setYPrixVente(e.target.value)}
+                    placeholder="Optionnel"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-muted">Rendement huile (%)</label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="100"
+                    value={yRendementHuile}
+                    onChange={(e) => setYRendementHuile(e.target.value)}
                     placeholder="Optionnel"
                   />
                 </div>

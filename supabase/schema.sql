@@ -66,10 +66,17 @@ create table if not exists public.yields (
   lot_id uuid not null references public.batches(id) on delete cascade,
   quantite_kg numeric not null default 0,
   annee text not null,
+  date_iso date null,
   rendement_huile_pct numeric null,
+  quantite_vendue_kg numeric null,
+  prix_vente_unitaire numeric null,
   note text null,
   created_at timestamptz not null default now()
 );
+
+alter table public.yields add column if not exists date_iso date;
+alter table public.yields add column if not exists quantite_vendue_kg numeric;
+alter table public.yields add column if not exists prix_vente_unitaire numeric;
 
 create table if not exists public.scenarios (
   id uuid primary key default gen_random_uuid(),
