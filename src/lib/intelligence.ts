@@ -1,5 +1,5 @@
 import { FarmState, UUID, Batch, ExpenseCategory, YieldRecord } from "@/lib/domain";
-import { batchEstimatedProductionKg, sumExpensesForBatch } from "@/lib/engine";
+import { batchEstimatedProductionKg, isOpexCategory } from "@/lib/engine";
 
 export type HealthScore = {
   total: number; // 0 - 100
@@ -34,14 +34,15 @@ const clamp = (val: number) => {
  * Calculates a weight for a lot based on tree count and age-based consumption factors.
  * Especially useful for Irrigation where young trees consume less.
  */
-function getLotResourceWeight(lot: Batch, category?: ExpenseCategory): number {
+function getLotResourceWeight(lot: Batch, category?: ExpenseCategory, hasIrrigatedLots = true): number {
   const currentYear = new Date().getFullYear();
   const plantYear = new Date(lot.datePlantationISO).getFullYear();
   const age = Math.max(0, currentYear - plantYear);
 
   let factor = 1.0;
-  // Irrigation smart weighting: small trees drink much less
+  // Irrigation smart weighting: non-irrigated lots consume 0 water/energy when irrigated lots exist
   if (category === "irrigation") {
+    if (hasIrrigatedLots && lot.irrigation === "non_irrigue") return 0;
     if (age < 4) factor = 0.3;      // Jeunes (1-3 ans)
     else if (age < 8) factor = 0.6;  // Moyens (4-7 ans)
     else factor = 1.0;              // Adultes (8+)
@@ -84,7 +85,7 @@ function aggregateYieldsByYear(yields: YieldRecord[]) {
  */
 export function computeLotHealth(state: FarmState, lotId: UUID, rainMm?: number): HealthScore {
   const lot = state.lots.find((l) => l.id === lotId);
-  const type = state.types.find((t) => t.id === lot?.typeId) || state.types[0];
+  const type = state.types.find((t) => t.id === lot?.typeId);
   if (!lot || !type) return fallbackHealth();
 
   const nowISO = new Date().toISOString();
@@ -141,20 +142,21 @@ export function computeLotHealth(state: FarmState, lotId: UUID, rainMm?: number)
   waterScore = clamp(waterScore);
 
   // --- 3. Financial Efficiency (25%) ---
-  // Compare annual estimated revenue against last-12-month operating costs (apples-to-apples)
+  // Compare annual estimated revenue against last-12-month recurring OPEX (excluding CAPEX)
   const oneYearAgoDate = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const hasIrrigatedLots = state.lots.some((l) => l.irrigation !== "non_irrigue");
   const annualDirectCost = state.depenses
-    .filter((e) => e.lotId === lotId && e.dateISO >= oneYearAgoDate)
+    .filter((e) => e.lotId === lotId && e.dateISO >= oneYearAgoDate && isOpexCategory(e.categorie))
     .reduce((sum, e) => sum + e.montant, 0);
   let annualAllocatedGlobal = 0;
   state.depenses
-    .filter((e) => !e.lotId && e.dateISO >= oneYearAgoDate)
+    .filter((e) => !e.lotId && e.dateISO >= oneYearAgoDate && isOpexCategory(e.categorie))
     .forEach((exp) => {
       const totalWeight = state.lots.reduce(
-        (acc, l) => acc + getLotResourceWeight(l, exp.categorie as ExpenseCategory),
+        (acc, l) => acc + getLotResourceWeight(l, exp.categorie as ExpenseCategory, hasIrrigatedLots),
         0
       );
-      const myWeight = getLotResourceWeight(lot, exp.categorie as ExpenseCategory);
+      const myWeight = getLotResourceWeight(lot, exp.categorie as ExpenseCategory, hasIrrigatedLots);
       annualAllocatedGlobal += totalWeight > 0 ? exp.montant * (myWeight / totalWeight) : 0;
     });
   const currentCost = annualDirectCost + annualAllocatedGlobal;
@@ -275,8 +277,17 @@ function getHistoricalYieldCalibration(state: FarmState, lot: Batch, type: impor
  */
 export function computeLotForecast(state: FarmState, lotId: UUID, rainMm?: number): LotForecast {
   const lot = state.lots.find((l) => l.id === lotId);
-  const type = state.types.find((t) => t.id === lot?.typeId) || state.types[0];
-  if (!lot || !type) return { yieldKg: 0, costDt: 0, profitDt: 0, confidence: "Faible", risks: [] };
+  if (!lot) return { yieldKg: 0, costDt: 0, profitDt: 0, confidence: "Faible", risks: [] };
+  const type = state.types.find((t) => t.id === lot.typeId);
+  if (!type) {
+    return {
+      yieldKg: 0,
+      costDt: 0,
+      profitDt: 0,
+      confidence: "Faible",
+      risks: ["Variété inconnue — associez une variété à ce lot"],
+    };
+  }
 
   const now = new Date();
   let targetYear = now.getFullYear();
@@ -330,21 +341,28 @@ export function computeLotForecast(state: FarmState, lotId: UUID, rainMm?: numbe
     risks.push("Manque de données historiques de récolte");
   }
 
-  // 2. Base Expected Cost
-  // Récupérer les dépenses de la dernière année (format yyyy-MM-dd pour éviter les exclusions de fuseau/heure)
+  // 2. Base Expected Cost (OPEX récurrent uniquement — exclut CAPEX plantation/équipement)
   const oneYearAgoISO = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const hasIrrigatedLots = state.lots.some((l) => l.irrigation !== "non_irrigue");
   
-  // Dépenses spécifiques au lot
-  const recentLotExpenses = state.depenses.filter(e => e.lotId === lotId && e.dateISO >= oneYearAgoISO);
+  // Dépenses OPEX spécifiques au lot
+  const recentLotExpenses = state.depenses.filter(
+    e => e.lotId === lotId && e.dateISO >= oneYearAgoISO && isOpexCategory(e.categorie)
+  );
   const lotSpecificCost = recentLotExpenses.reduce((sum, e) => sum + e.montant, 0);
 
-  // Dépenses globales (sans lotId) réparties proportionnellement (avec poids intelligent pour l'irrigation)
-  const recentGlobalExpenses = state.depenses.filter(e => !e.lotId && e.dateISO >= oneYearAgoISO);
+  // Dépenses OPEX globales (sans lotId) réparties intelligemment (irrigation exclut les lots bour)
+  const recentGlobalExpenses = state.depenses.filter(
+    e => !e.lotId && e.dateISO >= oneYearAgoISO && isOpexCategory(e.categorie)
+  );
   let allocatedGlobalCost = 0;
 
   recentGlobalExpenses.forEach(exp => {
-    const totalWeight = state.lots.reduce((acc, l) => acc + getLotResourceWeight(l, exp.categorie as ExpenseCategory), 0);
-    const myWeight = getLotResourceWeight(lot, exp.categorie as ExpenseCategory);
+    const totalWeight = state.lots.reduce(
+      (acc, l) => acc + getLotResourceWeight(l, exp.categorie as ExpenseCategory, hasIrrigatedLots),
+      0
+    );
+    const myWeight = getLotResourceWeight(lot, exp.categorie as ExpenseCategory, hasIrrigatedLots);
     const share = totalWeight > 0 ? (myWeight / totalWeight) : 0;
     allocatedGlobalCost += (exp.montant * share);
   });
@@ -366,6 +384,11 @@ export function computeLotForecast(state: FarmState, lotId: UUID, rainMm?: numbe
   const growthStatus = lot.etatCroissance ?? 3;
   if (growthStatus < 3) {
     risks.push("Croissance sous-optimale limitant le potentiel");
+  }
+  if (lot.stressLevel === "eleve") {
+    risks.push("Stress élevé détecté : impact fort (-60%) sur la production");
+  } else if (lot.stressLevel === "moyen") {
+    risks.push("Stress modéré détecté : impact (-30%) sur la production");
   }
 
 

@@ -88,11 +88,16 @@ export function useWeather() {
       } catch (err: any) {
         console.warn("Meteosource API failed, using fallback:", err.message);
         // Fallback mock data (no cache storage for mock)
-        const tISO = new Date().toISOString().slice(0, 10);
+        const base = new Date();
+        const fallbackDates = Array.from({ length: 5 }, (_, i) => {
+          const d = new Date(base);
+          d.setDate(base.getDate() + i);
+          return d.toISOString().slice(0, 10);
+        });
         const fallback: WeatherData = {
           current: { temp: 24, windSpeed: 12, precipitation: 0, isDay: isDayTime, weatherCode: 2 },
           daily: {
-            dates: [tISO, "2026-05-05", "2026-05-06", "2026-05-07", "2026-05-08"],
+            dates: fallbackDates,
             maxTemps: [26, 28, 27, 24, 25],
             minTemps: [14, 15, 16, 13, 12],
             uvIndex: [6, 7, 6, 5, 6],

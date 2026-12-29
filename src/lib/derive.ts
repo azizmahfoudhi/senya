@@ -2,9 +2,8 @@ import { formatISO, startOfMonth, subMonths } from "date-fns";
 import type { FarmState, UUID } from "@/lib/domain";
 import type { WeatherData } from "@/lib/useWeather";
 import {
-  ageYearsFromISO,
-  batchEstimatedProductionKg,
   buildScenarioState,
+  isOpexCategory,
   sumExpensesTotal,
 } from "@/lib/engine";
 import { computeLotForecast } from "@/lib/intelligence";
@@ -26,10 +25,10 @@ export function farmTotals(state: FarmState, scenarioId?: UUID, rainMm?: number)
 
   const estimatedRevenue = estimatedYearlyProductionKg * Math.max(0, s.settings.prixKgOlives || 0);
 
-  // Coût annuel approx: dépenses “derniers 12 mois”
+  // Coût annuel opérationnel (OPEX uniquement, derniers 12 mois — exclut CAPEX plantation/équipement)
   const from12 = formatISO(subMonths(new Date(), 12), { representation: "date" });
   const last12 = s.depenses
-    .filter((e) => e.dateISO >= from12 && e.dateISO <= tISO)
+    .filter((e) => e.dateISO >= from12 && e.dateISO <= tISO && isOpexCategory(e.categorie))
     .reduce((acc, e) => acc + e.montant, 0);
   const estimatedYearlyCosts = last12;
 
@@ -101,7 +100,6 @@ export function buildInsights(state: FarmState, weather: WeatherData | null = nu
 
   // 1. RISK ALERTS (Weather)
   if (weather) {
-    const isRaining = weather.current.precipitation > 0;
     if (weather.current.temp > 35) {
       addInsight({
         level: "danger",
@@ -134,8 +132,8 @@ export function buildInsights(state: FarmState, weather: WeatherData | null = nu
       });
     }
 
-    // Irrigation Guidance
-    if (isRaining || weather.current.precipitation > 2) {
+    // Irrigation Guidance (seuil 1 mm pour éviter de stopper l'irrigation sur une bruine insignifiante)
+    if (weather.current.precipitation >= 1) {
       addInsight({
         level: "success",
         titre: "Économie d'eau possible",

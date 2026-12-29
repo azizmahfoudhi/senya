@@ -12,17 +12,22 @@ export function ageYearsFromISO(datePlantationISO: string, atISO: string) {
   return Math.max(0, months / 12);
 }
 
+export function isOpexCategory(categorie: string): boolean {
+  return categorie !== "plantation" && categorie !== "equipement";
+}
+
 /**
  * Calculates a relative weight for a lot based on its biological maturity.
  * Used for distributing global expenses (like irrigation).
  */
-function getLotAllocationWeight(lot: Batch, category: string): number {
+function getLotAllocationWeight(lot: Batch, category: string, hasIrrigatedLots = true): number {
   const now = new Date();
   const plantDate = parseISO(lot.datePlantationISO);
   const age = Math.max(0, now.getFullYear() - plantDate.getFullYear());
 
   let factor = 1.0;
   if (category === "irrigation") {
+    if (hasIrrigatedLots && lot.irrigation === "non_irrigue") return 0;
     if (age < 4) factor = 0.3;      // Jeunes consomment 30%
     else if (age < 8) factor = 0.6;  // Croissance 60%
     else factor = 1.0;              // Adultes 100%
@@ -174,9 +179,10 @@ export function sumExpensesForBatch(state: FarmState, lotId: UUID) {
         if (expenseDate < lotDate) return acc; // Lot didn't exist yet
         
         const existingLotsAtTime = state.lots.filter(l => new Date(l.datePlantationISO).getTime() <= expenseDate);
+        const hasIrrigatedAtTime = existingLotsAtTime.some(l => l.irrigation !== "non_irrigue");
         
-        const totalWeightAtTime = existingLotsAtTime.reduce((sum, l) => sum + getLotAllocationWeight(l, e.categorie), 0);
-        const myWeight = getLotAllocationWeight(lot, e.categorie);
+        const totalWeightAtTime = existingLotsAtTime.reduce((sum, l) => sum + getLotAllocationWeight(l, e.categorie, hasIrrigatedAtTime), 0);
+        const myWeight = getLotAllocationWeight(lot, e.categorie, hasIrrigatedAtTime);
           
         if (totalWeightAtTime <= 0) return acc;
         const ratio = myWeight / totalWeightAtTime;

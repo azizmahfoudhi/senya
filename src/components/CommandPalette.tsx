@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Search, Map as MapIcon, Wallet, TrendingUp, Home, CloudRain, X, Command } from "lucide-react";
+import { Search, Map as MapIcon, Wallet, TrendingUp, Home, CloudRain, X, Command, History, Settings, Bell } from "lucide-react";
 import { useFarmData } from "@/lib/useFarmData";
 import { cn } from "@/lib/cn";
 
@@ -18,7 +18,10 @@ export function CommandPalette() {
     { name: "Pluviométrie & Météo", href: "/pluviometrie", icon: CloudRain, category: "Navigation" },
     { name: "Gestion des Lots", href: "/lots", icon: MapIcon, category: "Navigation" },
     { name: "Dépenses & Finances", href: "/depenses", icon: Wallet, category: "Navigation" },
+    { name: "Mémoire Agricole", href: "/memory", icon: History, category: "Navigation" },
     { name: "Prévisions & IA", href: "/projections", icon: TrendingUp, category: "Navigation" },
+    { name: "Alertes & Notifications", href: "/notifications", icon: Bell, category: "Navigation" },
+    { name: "Configuration", href: "/structure", icon: Settings, category: "Navigation" },
   ];
 
   const lots = farm.lots.map(l => ({
@@ -58,6 +61,7 @@ export function CommandPalette() {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (items.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setSelectedIndex(i => (i + 1) % items.length);
