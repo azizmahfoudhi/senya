@@ -29,7 +29,7 @@ import {
   expensesSeriesLast12Months,
 } from "@/lib/derive";
 import { useWeather } from "@/lib/useWeather";
-import { computeGlobalHealth } from "@/lib/intelligence";
+import { computeGlobalHealth, getForecastSeasonYear } from "@/lib/intelligence";
 import { formatKg, formatMoneyDT, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useFarmData } from "@/lib/useFarmData";
@@ -69,6 +69,11 @@ export default function HomePage() {
   };
 
   const totals = farmTotals(state, undefined, projectedRainMm);
+  const currentYear = new Date().getFullYear();
+  const forecastYear = getForecastSeasonYear();
+  const currentYearHarvestKg = farm.yields
+    .filter((y) => y.dateISO.startsWith(`${currentYear}-`))
+    .reduce((sum, y) => sum + y.quantiteKg, 0);
   const insights = buildInsights(state, weather);
   const expensesSeries = expensesSeriesLast12Months(state).map((p) => ({
     ...p,
@@ -206,9 +211,13 @@ export default function HomePage() {
               icon={<TrendingUp className="w-4 h-4" />}
             />
             <Stat
-              label="Production"
+              label={`Production ${forecastYear}`}
               value={formatKg(totals.estimatedYearlyProductionKg)}
-              sub="Estimation annuelle"
+              sub={
+                forecastYear > currentYear
+                  ? `Prév. prochaine saison (${currentYearHarvestKg > 0 ? `récolté ${currentYear}: ${formatKg(currentYearHarvestKg)}` : `saison ${currentYear} en cours`})`
+                  : `Estimation saison ${forecastYear}`
+              }
               icon={<Sprout className="w-4 h-4" />}
             />
           </div>

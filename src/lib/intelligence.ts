@@ -15,12 +15,34 @@ export type HealthScore = {
 };
 
 export type LotForecast = {
+  seasonYear: number;
   yieldKg: number;
   costDt: number;
   profitDt: number;
   confidence: "Faible" | "Moyenne" | "Élevée";
   risks: string[];
 };
+
+/**
+ * Returns the forecast target harvest year.
+ * Once December begins, the current year's harvest is underway/closing,
+ * so forecasts roll forward to the next year's harvest.
+ */
+export function getForecastSeasonYear(now: Date = new Date()): number {
+  return now.getMonth() >= 11 ? now.getFullYear() + 1 : now.getFullYear();
+}
+
+export function getSeasonStatus(
+  year: number,
+  now: Date = new Date()
+): "passee" | "en_cours" | "prochaine" | "future" {
+  const currentYear = now.getFullYear();
+  const forecastYear = getForecastSeasonYear(now);
+  if (year < currentYear) return "passee";
+  if (year === currentYear) return "en_cours";
+  if (year === forecastYear) return "prochaine";
+  return "future";
+}
 
 /**
  * Helper to clamp values between 0 and 100
@@ -276,11 +298,13 @@ function getHistoricalYieldCalibration(state: FarmState, lot: Batch, type: impor
  * 2. Prediction Engine (Senya Forecasting Module)
  */
 export function computeLotForecast(state: FarmState, lotId: UUID, rainMm?: number): LotForecast {
+  const targetYear = getForecastSeasonYear();
   const lot = state.lots.find((l) => l.id === lotId);
-  if (!lot) return { yieldKg: 0, costDt: 0, profitDt: 0, confidence: "Faible", risks: [] };
+  if (!lot) return { seasonYear: targetYear, yieldKg: 0, costDt: 0, profitDt: 0, confidence: "Faible", risks: [] };
   const type = state.types.find((t) => t.id === lot.typeId);
   if (!type) {
     return {
+      seasonYear: targetYear,
       yieldKg: 0,
       costDt: 0,
       profitDt: 0,
@@ -289,12 +313,6 @@ export function computeLotForecast(state: FarmState, lotId: UUID, rainMm?: numbe
     };
   }
 
-  const now = new Date();
-  let targetYear = now.getFullYear();
-  // Si on est en Décembre (11), la prochaine récolte est l'année suivante
-  if (now.getMonth() >= 11) {
-    targetYear += 1;
-  }
   const harvestISO = `${targetYear}-11-01T00:00:00.000Z`;
   const effectiveRain = rainMm ?? state.settings.pluviometrieAnnuelleMm;
   
@@ -402,6 +420,7 @@ export function computeLotForecast(state: FarmState, lotId: UUID, rainMm?: numbe
   }
 
   return {
+    seasonYear: targetYear,
     yieldKg: Math.round(predictedYield),
     costDt: Math.round(predictedCost),
     profitDt: Math.round(predictedProfit),
@@ -443,17 +462,17 @@ export function computeMultiYearForecast(
   rainMm?: number
 ): MultiYearForecast[] {
   const forecasts: MultiYearForecast[] = [];
-  const currentYear = new Date().getFullYear();
+  const startYear = getForecastSeasonYear();
   const effectiveRain = rainMm ?? state.settings.pluviometrieAnnuelleMm;
   const pricePerKg = Math.max(0, state.settings.prixKgOlives || 0);
 
-  // Align Year 0 directly with computeLotForecast so "Cette Saison" and "Trajectoire" match
+  // Align Year 0 directly with computeLotForecast so both tabs share the exact same target season year
   const seasonForecasts = state.lots.map((l) => computeLotForecast(state, l.id, effectiveRain));
   const year0Yield = seasonForecasts.reduce((sum, f) => sum + f.yieldKg, 0);
   const year0Cost = seasonForecasts.reduce((sum, f) => sum + f.costDt, 0);
 
   for (let i = 0; i < yearsToProject; i++) {
-    const targetYear = currentYear + i;
+    const targetYear = startYear + i;
     const harvestISO = `${targetYear}-11-01T00:00:00.000Z`; // Période de récolte (Novembre)
 
     let totalYield = 0;

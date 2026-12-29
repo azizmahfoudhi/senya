@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { useFarmData } from "@/lib/useFarmData";
+import { getSeasonStatus } from "@/lib/intelligence";
 import { formatDateLong, formatMoneyDT, formatKg } from "@/lib/format";
 import {
   Printer,
@@ -37,6 +38,7 @@ export default function MemoryPage() {
   const farm = useFarmData();
   const [search, setSearch] = React.useState("");
   const [filterType, setFilterType] = React.useState<string>("all");
+  const [filterSeason, setFilterSeason] = React.useState<string>("all");
   const [isAddYieldOpen, setIsAddYieldOpen] = React.useState(false);
 
   // Add Yield form state
@@ -155,8 +157,13 @@ export default function MemoryPage() {
     }),
   ].sort((a, b) => b.dateISO.localeCompare(a.dateISO));
 
+  const availableSeasons = Array.from(
+    new Set(events.map((e) => e.dateISO.slice(0, 4)).filter((y) => /^\d{4}$/.test(y)))
+  ).sort((a, b) => b.localeCompare(a));
+
   const filteredEvents = events.filter((e) => {
     if (filterType !== "all" && e.type !== filterType) return false;
+    if (filterSeason !== "all" && !e.dateISO.startsWith(`${filterSeason}-`)) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
       if (
@@ -169,6 +176,17 @@ export default function MemoryPage() {
     }
     return true;
   });
+
+  // Group filtered events by season/year (descending)
+  const groupedBySeason = Array.from(
+    filteredEvents.reduce((map, ev) => {
+      const year = ev.dateISO.slice(0, 4);
+      const list = map.get(year) ?? [];
+      list.push(ev);
+      map.set(year, list);
+      return map;
+    }, new Map<string, MemoryEvent[]>())
+  ).sort((a, b) => b[0].localeCompare(a[0]));
 
   async function handleAddYield(ev: React.FormEvent) {
     ev.preventDefault();
@@ -317,9 +335,9 @@ export default function MemoryPage() {
       }
     >
       <div className="space-y-4">
-        {/* Search + filter */}
-        <div className="flex gap-2 print:hidden">
-          <div className="relative flex-1">
+        {/* Search + filters */}
+        <div className="flex flex-wrap sm:flex-nowrap gap-2 print:hidden">
+          <div className="relative flex-1 min-w-48">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
             <Input
               placeholder="Rechercher par lot, date, événement..."
@@ -328,6 +346,18 @@ export default function MemoryPage() {
               className="pl-9"
             />
           </div>
+          <Select
+            value={filterSeason}
+            onChange={(e) => setFilterSeason(e.target.value)}
+            className="w-40"
+          >
+            <option value="all">Toutes saisons</option>
+            {availableSeasons.map((yr) => (
+              <option key={yr} value={yr}>
+                Saison {yr}
+              </option>
+            ))}
+          </Select>
           <Select
             value={filterType}
             onChange={(e) => setFilterType(e.target.value)}
@@ -340,85 +370,138 @@ export default function MemoryPage() {
           </Select>
         </div>
 
-        {/* Timeline */}
-        {filteredEvents.length === 0 ? (
+        {/* Timeline grouped by season/year */}
+        {groupedBySeason.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 py-16 rounded-lg border border-dashed border-border text-center">
             <span className="text-3xl opacity-30">📂</span>
             <p className="text-sm text-muted">Aucune archive trouvée</p>
           </div>
         ) : (
-          <div className="rounded-lg border border-border bg-card overflow-hidden divide-y divide-border">
-            {filteredEvents.map((event) => {
-              const cfg = typeConfig[event.type];
-              return (
-                <div
-                  key={event.id}
-                  className="flex items-start gap-3 px-4 py-3 hover:bg-secondary/30 group transition-colors"
-                >
-                  {/* Type dot */}
-                  <div className="mt-0.5 shrink-0">
-                    <Badge variant={cfg.badge} className="gap-1">
-                      {cfg.icon}
-                      <span className="hidden sm:inline">{cfg.label}</span>
-                    </Badge>
-                  </div>
+          <div className="space-y-4">
+            {groupedBySeason.map(([year, seasonEvents]) => {
+              const yearNum = Number(year);
+              const status = Number.isFinite(yearNum) ? getSeasonStatus(yearNum) : "passee";
+              const seasonHarvestKg = seasonEvents
+                .filter((e) => e.type === "yield")
+                .reduce((sum, e) => sum + (e.amount ?? 0), 0);
+              const seasonExpenseDt = seasonEvents
+                .filter((e) => e.type === "expense")
+                .reduce((sum, e) => sum + (e.amount ?? 0), 0);
 
-                  {/* Content */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-semibold text-sm">{event.title}</div>
-                        {event.subtitle && (
-                          <div className="text-xs text-muted mt-0.5 line-clamp-1">
-                            {event.subtitle}
-                          </div>
-                        )}
-                      </div>
-                      {event.amount !== undefined && (
-                        <span
-                          className={cn(
-                            "font-bold text-sm shrink-0",
-                            event.type === "expense" ? "text-danger" : "text-success"
-                          )}
-                        >
-                          {event.type === "expense"
-                            ? `-${formatMoneyDT(event.amount)}`
-                            : `+${formatKg(event.amount)}`}
+              return (
+                <div key={year} className="rounded-lg border border-border bg-card overflow-hidden">
+                  <div className="flex items-center justify-between flex-wrap gap-2 px-4 py-2.5 bg-secondary/40 border-b border-border">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-sm">Saison {year}</span>
+                      <Badge
+                        variant={
+                          status === "en_cours"
+                            ? "success"
+                            : status === "prochaine"
+                            ? "primary"
+                            : "muted"
+                        }
+                        className="text-[10px]"
+                      >
+                        {status === "en_cours"
+                          ? "En cours"
+                          : status === "prochaine"
+                          ? "Prochaine saison"
+                          : status === "future"
+                          ? "À venir"
+                          : "Passée"}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs text-muted">
+                      {seasonHarvestKg > 0 && (
+                        <span>
+                          Récolté : <strong className="text-success">{formatKg(seasonHarvestKg)}</strong>
                         </span>
                       )}
-                    </div>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-[10px] text-muted">
-                        {formatDateLong(event.dateISO)}
-                      </span>
-                      {event.lotName && (
-                        <Badge variant="primary" className="text-[9px]">
-                          {event.lotName}
-                        </Badge>
+                      {seasonExpenseDt > 0 && (
+                        <span>
+                          Dépenses : <strong className="text-danger">{formatMoneyDT(seasonExpenseDt)}</strong>
+                        </span>
                       )}
+                      <span>{seasonEvents.length} évt.</span>
                     </div>
                   </div>
+                  <div className="divide-y divide-border">
+                    {seasonEvents.map((event) => {
+                      const cfg = typeConfig[event.type];
+                      return (
+                        <div
+                          key={event.id}
+                          className="flex items-start gap-3 px-4 py-3 hover:bg-secondary/30 group transition-colors"
+                        >
+                          {/* Type dot */}
+                          <div className="mt-0.5 shrink-0">
+                            <Badge variant={cfg.badge} className="gap-1">
+                              {cfg.icon}
+                              <span className="hidden sm:inline">{cfg.label}</span>
+                            </Badge>
+                          </div>
 
-                  {/* Actions */}
-                  <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                    {event.type === "yield" && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-muted"
-                        onClick={() => openEditModal(event)}
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-danger"
-                      onClick={() => handleDelete(event)}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
+                          {/* Content */}
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="font-semibold text-sm">{event.title}</div>
+                                {event.subtitle && (
+                                  <div className="text-xs text-muted mt-0.5 line-clamp-1">
+                                    {event.subtitle}
+                                  </div>
+                                )}
+                              </div>
+                              {event.amount !== undefined && (
+                                <span
+                                  className={cn(
+                                    "font-bold text-sm shrink-0",
+                                    event.type === "expense" ? "text-danger" : "text-success"
+                                  )}
+                                >
+                                  {event.type === "expense"
+                                    ? `-${formatMoneyDT(event.amount)}`
+                                    : `+${formatKg(event.amount)}`}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 mt-1">
+                              <span className="text-[10px] text-muted">
+                                {formatDateLong(event.dateISO)}
+                              </span>
+                              {event.lotName && (
+                                <Badge variant="primary" className="text-[9px]">
+                                  {event.lotName}
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Actions */}
+                          <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                            {event.type === "yield" && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-muted"
+                                onClick={() => openEditModal(event)}
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-danger"
+                              onClick={() => handleDelete(event)}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -518,7 +601,14 @@ export default function MemoryPage() {
 
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted">Date</label>
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-medium text-muted">Date</label>
+                      {/^\d{4}/.test(yDate) && (
+                        <span className="text-[10px] font-medium text-primary">
+                          Saison {yDate.slice(0, 4)}
+                        </span>
+                      )}
+                    </div>
                     <Input type="date" value={yDate} onChange={(e) => setYDate(e.target.value)} required />
                   </div>
                   <div className="space-y-1">

@@ -137,9 +137,13 @@ export default function LotDetailPage() {
             icon={<Trees className="w-4 h-4" />}
           />
           <Stat
-            label="Rendement prévu"
+            label={`Rendement prévu ${forecast.seasonYear}`}
             value={formatProduction(prod, lotAge)}
-            sub={prod > 0 ? `${formatNumber(yieldPerTree, 1)} kg/arbre` : undefined}
+            sub={
+              prod > 0
+                ? `${formatNumber(yieldPerTree, 1)} kg/arbre · ${forecast.seasonYear > new Date().getFullYear() ? "prochaine saison" : "saison en cours"}`
+                : undefined
+            }
             icon={<Sprout className="w-4 h-4" />}
           />
           <Stat
@@ -339,7 +343,14 @@ export default function LotDetailPage() {
         {/* Forecast */}
         <Card className="border-primary/20">
           <CardHeader>
-            <CardTitle className="text-primary">🔮 Prévisions — Saison prochaine</CardTitle>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <CardTitle className="text-primary">
+                🔮 Prévisions — Saison {forecast.seasonYear}
+              </CardTitle>
+              <Badge variant={forecast.seasonYear > new Date().getFullYear() ? "primary" : "success"}>
+                {forecast.seasonYear > new Date().getFullYear() ? "Prochaine saison" : "Saison en cours"}
+              </Badge>
+            </div>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-2 gap-3">

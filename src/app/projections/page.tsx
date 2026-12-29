@@ -29,7 +29,9 @@ import { useHistoricalRain } from "@/lib/useHistoricalRain";
 import {
   computeLotForecast,
   computeMultiYearForecast,
+  getForecastSeasonYear,
 } from "@/lib/intelligence";
+import { isOpexCategory } from "@/lib/engine";
 import { Sprout, TrendingUp, AlertTriangle, Coins } from "lucide-react";
 import { cn } from "@/lib/cn";
 
@@ -69,6 +71,15 @@ export default function ProjectionsPage() {
 
   const revenue = totalProfit + totalCost;
   const multiYear = computeMultiYearForecast(baseState, 15, projectedRainMm);
+  const currentYear = new Date().getFullYear();
+  const forecastYear = getForecastSeasonYear();
+  const isRolledToNextSeason = forecastYear > currentYear;
+  const currentSeasonHarvestKg = farm.yields
+    .filter((y) => y.dateISO.startsWith(`${currentYear}-`))
+    .reduce((sum, y) => sum + y.quantiteKg, 0);
+  const currentSeasonOpexDt = farm.depenses
+    .filter((e) => e.dateISO.startsWith(`${currentYear}-`) && isOpexCategory(e.categorie))
+    .reduce((sum, e) => sum + e.montant, 0);
 
   const confidenceVariant = (c: string) =>
     c === "Élevée" ? "success" : c === "Moyenne" ? "warning" : "muted";
@@ -76,25 +87,47 @@ export default function ProjectionsPage() {
   return (
     <AppShell title="Prévisions & IA">
       <div className="space-y-4">
+        {/* Clear separation: Current Season (recorded) vs Forecast Season (projected) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/20 px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Badge variant="muted">Saison en cours · {currentYear}</Badge>
+            <span className="text-muted">
+              Récolté : <strong className="text-foreground">{formatKg(currentSeasonHarvestKg)}</strong>
+              {" · "}
+              OPEX {currentYear} : <strong className="text-foreground">{formatMoneyDT(currentSeasonOpexDt)}</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge variant="primary">
+              {isRolledToNextSeason
+                ? `Prévisions · Prochaine saison ${forecastYear}`
+                : `Prévisions · Saison ${forecastYear}`}
+            </Badge>
+          </div>
+        </div>
+
         {/* KPI Stats */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <Stat
-            label="Rendement prévu"
+            label={`Rendement prévu ${forecastYear}`}
             value={formatKg(totalYield)}
+            sub={isRolledToNextSeason ? "Prochaine saison" : "Saison en cours"}
             icon={<Sprout className="w-4 h-4" />}
           />
           <Stat
-            label="Coût estimé"
+            label={`Coût estimé ${forecastYear}`}
             value={formatMoneyDT(totalCost)}
+            sub="OPEX projeté"
             icon={<Coins className="w-4 h-4" />}
           />
           <Stat
-            label="Recettes IA"
+            label={`Recettes IA ${forecastYear}`}
             value={formatMoneyDT(revenue)}
+            sub={isRolledToNextSeason ? "Prochaine saison" : "Saison en cours"}
             icon={<TrendingUp className="w-4 h-4" />}
           />
           <Stat
-            label="Bénéfice net"
+            label={`Bénéfice net ${forecastYear}`}
             value={
               <span className={totalProfit >= 0 ? "text-success" : "text-danger"}>
                 {formatMoneyDT(totalProfit)}
@@ -123,8 +156,16 @@ export default function ProjectionsPage() {
         {/* Tabs */}
         <div className="flex gap-1 border-b border-border">
           {[
-            { id: "season" as Tab, label: "Cette Saison" },
-            { id: "multiyear" as Tab, label: "Trajectoire 15 Ans" },
+            {
+              id: "season" as Tab,
+              label: isRolledToNextSeason
+                ? `Prochaine Saison (${forecastYear})`
+                : `Saison en cours (${forecastYear})`,
+            },
+            {
+              id: "multiyear" as Tab,
+              label: `Trajectoire ${forecastYear}–${forecastYear + 14}`,
+            },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -145,7 +186,14 @@ export default function ProjectionsPage() {
         {activeTab === "season" && (
           <Card>
             <CardHeader>
-              <CardTitle>Prévisions par Parcelle — Saison en cours</CardTitle>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <CardTitle>
+                  Prévisions par Parcelle — Saison {forecastYear}
+                </CardTitle>
+                <Badge variant={isRolledToNextSeason ? "primary" : "success"}>
+                  {isRolledToNextSeason ? "Prochaine saison" : "Saison en cours"}
+                </Badge>
+              </div>
             </CardHeader>
             <CardContent className="p-0">
               {farm.lots.length === 0 ? (
@@ -341,13 +389,15 @@ export default function ProjectionsPage() {
             {/* Summary table */}
             <Card>
               <CardHeader>
-                <CardTitle>Tableau de Trajectoire — 15 Ans</CardTitle>
+                <CardTitle>
+                  Tableau de Trajectoire — {forecastYear} à {forecastYear + 14}
+                </CardTitle>
               </CardHeader>
               <CardContent className="p-0">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Année</TableHead>
+                      <TableHead>Saison</TableHead>
                       <TableHead className="text-right">Production</TableHead>
                       <TableHead className="text-right">Coûts</TableHead>
                       <TableHead className="text-right">Revenus</TableHead>
@@ -357,7 +407,20 @@ export default function ProjectionsPage() {
                   <TableBody>
                     {multiYear.map((row) => (
                       <TableRow key={row.year}>
-                        <TableCell className="font-medium">{row.year}</TableCell>
+                        <TableCell className="font-medium">
+                          <div className="flex items-center gap-2">
+                            <span>{row.year}</span>
+                            {row.year === forecastYear ? (
+                              <Badge variant="primary" className="text-[9px]">
+                                {isRolledToNextSeason ? "Prochaine" : "En cours"}
+                              </Badge>
+                            ) : (
+                              <Badge variant="muted" className="text-[9px]">
+                                À venir
+                              </Badge>
+                            )}
+                          </div>
+                        </TableCell>
                         <TableCell className="text-right">{formatKg(row.yieldKg)}</TableCell>
                         <TableCell className="text-right text-muted">{formatMoneyDT(row.costDt)}</TableCell>
                         <TableCell className="text-right">{formatMoneyDT(row.revenueDt)}</TableCell>
