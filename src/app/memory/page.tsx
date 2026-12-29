@@ -6,14 +6,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { useFarmData } from "@/lib/useFarmData";
-import { formatMoneyDT, formatKg } from "@/lib/format";
+import { formatDateLong, formatMoneyDT, formatKg } from "@/lib/format";
 import {
   Printer,
   Plus,
   Trash2,
   Edit2,
   X,
-  Check,
   Search,
   Sprout,
   ShieldAlert,
@@ -47,8 +46,54 @@ export default function MemoryPage() {
   const [yQuantiteVendue, setYQuantiteVendue] = React.useState("");
   const [yPrixVente, setYPrixVente] = React.useState("");
   const [yRendementHuile, setYRendementHuile] = React.useState("");
+  const [yNote, setYNote] = React.useState("");
+  const [formError, setFormError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [editingEvent, setEditingEvent] = React.useState<MemoryEvent | null>(null);
+
+  function resetYieldForm() {
+    setSelectedLotIds(new Set());
+    setYDate(new Date().toISOString().slice(0, 10));
+    setYQuantite("");
+    setYQuantiteVendue("");
+    setYPrixVente("");
+    setYRendementHuile("");
+    setYNote("");
+    setFormError(null);
+  }
+
+  function openAddYieldModal() {
+    setEditingEvent(null);
+    resetYieldForm();
+    setIsAddYieldOpen(true);
+  }
+
+  function closeYieldModal() {
+    setIsAddYieldOpen(false);
+    setEditingEvent(null);
+    resetYieldForm();
+  }
+
+  function allocateProportionally(
+    total: number,
+    lots: typeof farm.lots
+  ): Array<{ lotId: string; lotName: string; value: number }> {
+    const totalTrees = lots.reduce((sum, l) => sum + l.nbArbres, 0);
+    let allocated = 0;
+    return lots.map((lot, idx) => {
+      if (idx === lots.length - 1) {
+        return {
+          lotId: lot.id,
+          lotName: lot.nom,
+          value: Number(Math.max(0, total - allocated).toFixed(2)),
+        };
+      }
+      const prop = totalTrees > 0 ? lot.nbArbres / totalTrees : 1 / lots.length;
+      const val = Number((total * prop).toFixed(2));
+      allocated += val;
+      return { lotId: lot.id, lotName: lot.nom, value: val };
+    });
+  }
 
   if (farm.loading) {
     return (
@@ -79,21 +124,35 @@ export default function MemoryPage() {
       lotId: t.lotId,
       lotName: farm.lots.find((l) => l.id === t.lotId)?.nom,
     })),
-    ...farm.yields.map((y) => ({
-      id: `yld-${y.id}`,
-      dateISO: y.dateISO,
-      type: "yield" as const,
-      title: "Récolte enregistrée",
-      subtitle: [
-        y.note,
-        y.quantiteVendueKg !== undefined ? `${formatKg(y.quantiteVendueKg)} vendus` : undefined,
-        y.prixVenteUnitaire !== undefined ? `${formatMoneyDT(y.prixVenteUnitaire)} / kg` : undefined,
-        y.rendementHuilePct !== undefined ? `${y.rendementHuilePct}% huile` : undefined,
-      ].filter(Boolean).join(" · ") || undefined,
-      lotId: y.lotId,
-      lotName: farm.lots.find((l) => l.id === y.lotId)?.nom,
-      amount: y.quantiteKg,
-    })),
+    ...farm.yields.map((y) => {
+      const revenue =
+        y.quantiteVendueKg !== undefined && y.prixVenteUnitaire !== undefined
+          ? y.quantiteVendueKg * y.prixVenteUnitaire
+          : undefined;
+      const oilKg =
+        y.rendementHuilePct !== undefined
+          ? (y.quantiteKg * y.rendementHuilePct) / 100
+          : undefined;
+      return {
+        id: `yld-${y.id}`,
+        dateISO: y.dateISO,
+        type: "yield" as const,
+        title: "Récolte enregistrée",
+        subtitle: [
+          y.note,
+          y.quantiteVendueKg !== undefined ? `${formatKg(y.quantiteVendueKg)} vendus` : undefined,
+          y.prixVenteUnitaire !== undefined
+            ? `${y.prixVenteUnitaire} DT/kg${revenue !== undefined ? ` (${formatMoneyDT(revenue)})` : ""}`
+            : undefined,
+          y.rendementHuilePct !== undefined
+            ? `${y.rendementHuilePct}% huile${oilKg !== undefined ? ` (${formatKg(oilKg)})` : ""}`
+            : undefined,
+        ].filter(Boolean).join(" · ") || undefined,
+        lotId: y.lotId,
+        lotName: farm.lots.find((l) => l.id === y.lotId)?.nom,
+        amount: y.quantiteKg,
+      };
+    }),
   ].sort((a, b) => b.dateISO.localeCompare(a.dateISO));
 
   const filteredEvents = events.filter((e) => {
@@ -113,59 +172,72 @@ export default function MemoryPage() {
 
   async function handleAddYield(ev: React.FormEvent) {
     ev.preventDefault();
-    if (selectedLotIds.size === 0 || !yQuantite || !yDate) return;
+    setFormError(null);
+    if (!editingEvent && selectedLotIds.size === 0) {
+      setFormError("Sélectionnez au moins un lot.");
+      return;
+    }
+    if (!yDate || yQuantite.trim() === "") {
+      setFormError("La date et la quantité récoltée sont obligatoires.");
+      return;
+    }
+
+    const totalQuantite = Number(yQuantite);
+    const totalVendue = yQuantiteVendue.trim() !== "" ? Number(yQuantiteVendue) : undefined;
+    const unitPrice = yPrixVente.trim() !== "" ? Number(yPrixVente) : undefined;
+    const rendementHuile = yRendementHuile.trim() !== "" ? Number(yRendementHuile) : undefined;
+    const trimmedNote = yNote.trim();
+
+    if (!Number.isFinite(totalQuantite) || totalQuantite < 0) {
+      setFormError("La quantité récoltée doit être un nombre positif.");
+      return;
+    }
+    if (totalVendue !== undefined && (!Number.isFinite(totalVendue) || totalVendue < 0 || totalVendue > totalQuantite)) {
+      setFormError("La quantité vendue doit être comprise entre 0 et la quantité récoltée.");
+      return;
+    }
+    if (unitPrice !== undefined && (!Number.isFinite(unitPrice) || unitPrice < 0)) {
+      setFormError("Le prix de vente unitaire doit être un nombre positif.");
+      return;
+    }
+    if (rendementHuile !== undefined && (!Number.isFinite(rendementHuile) || rendementHuile < 0 || rendementHuile > 100)) {
+      setFormError("Le rendement en huile doit être compris entre 0% et 100%.");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      const totalQuantite = Number(yQuantite);
-      const totalVendue = yQuantiteVendue ? Number(yQuantiteVendue) : undefined;
-      const unitPrice = yPrixVente ? Number(yPrixVente) : undefined;
-      const rendementHuile = yRendementHuile ? Number(yRendementHuile) : undefined;
-      if (
-        totalQuantite < 0
-        || (totalVendue !== undefined && totalVendue > totalQuantite)
-        || (rendementHuile !== undefined && (rendementHuile < 0 || rendementHuile > 100))
-      ) {
-        alert("Vérifiez la quantité récoltée, la quantité vendue et le rendement huile (0-100%).");
-        setIsSubmitting(false);
-        return;
-      }
-
       if (editingEvent) {
         const id = editingEvent.id.slice(editingEvent.id.indexOf("-") + 1);
         await farm.actions.updateYield(id, {
           quantiteKg: totalQuantite,
-          quantiteVendueKg: totalVendue,
-          prixVenteUnitaire: unitPrice,
-          rendementHuilePct: rendementHuile,
+          quantiteVendueKg: totalVendue ?? null,
+          prixVenteUnitaire: unitPrice ?? null,
+          rendementHuilePct: rendementHuile ?? null,
+          note: trimmedNote || null,
           dateISO: yDate,
         });
       } else {
         const selectedLots = farm.lots.filter((l) => selectedLotIds.has(l.id));
-        const totalTrees = selectedLots.reduce((sum, l) => sum + l.nbArbres, 0);
-        for (const lot of selectedLots) {
-          const prop = totalTrees > 0 ? lot.nbArbres / totalTrees : 1 / selectedLots.length;
+        const qtyAlloc = allocateProportionally(totalQuantite, selectedLots);
+        const soldAlloc =
+          totalVendue !== undefined ? allocateProportionally(totalVendue, selectedLots) : null;
+        for (let i = 0; i < selectedLots.length; i++) {
           await farm.actions.addYield({
-            lotId: lot.id,
+            lotId: selectedLots[i].id,
             dateISO: yDate,
-            quantiteKg: Number((totalQuantite * prop).toFixed(2)),
-            quantiteVendueKg: totalVendue
-              ? Number((totalVendue * prop).toFixed(2))
-              : undefined,
+            quantiteKg: qtyAlloc[i].value,
+            quantiteVendueKg: soldAlloc ? soldAlloc[i].value : undefined,
             prixVenteUnitaire: unitPrice,
             rendementHuilePct: rendementHuile,
+            note: trimmedNote || undefined,
           });
         }
       }
-      setIsAddYieldOpen(false);
-      setEditingEvent(null);
-      setSelectedLotIds(new Set());
-      setYQuantite("");
-      setYQuantiteVendue("");
-      setYPrixVente("");
-      setYRendementHuile("");
+      closeYieldModal();
     } catch (err: unknown) {
-      alert(
-        "Erreur : " + (err instanceof Error ? err.message : "Impossible d'enregistrer.")
+      setFormError(
+        err instanceof Error ? err.message : "Impossible d'enregistrer la récolte."
       );
     } finally {
       setIsSubmitting(false);
@@ -173,22 +245,28 @@ export default function MemoryPage() {
   }
 
   function openEditModal(e: MemoryEvent) {
+    setFormError(null);
     setEditingEvent(e);
-    setYQuantite(String(e.amount || ""));
+    setYQuantite(e.amount != null ? String(e.amount) : "");
     const id = e.id.slice(e.id.indexOf("-") + 1);
     const yr = farm.yields.find((y) => y.id === id);
     if (yr) {
-      setYQuantiteVendue(String(yr.quantiteVendueKg || ""));
-      setYPrixVente(String(yr.prixVenteUnitaire || ""));
-      setYRendementHuile(String(yr.rendementHuilePct || ""));
+      setYQuantiteVendue(yr.quantiteVendueKg != null ? String(yr.quantiteVendueKg) : "");
+      setYPrixVente(yr.prixVenteUnitaire != null ? String(yr.prixVenteUnitaire) : "");
+      setYRendementHuile(yr.rendementHuilePct != null ? String(yr.rendementHuilePct) : "");
+      setYNote(yr.note ?? "");
+    } else {
+      setYQuantiteVendue("");
+      setYPrixVente("");
+      setYRendementHuile("");
+      setYNote("");
     }
     setYDate(e.dateISO);
-    if (e.lotId) setSelectedLotIds(new Set([e.lotId]));
+    setSelectedLotIds(e.lotId ? new Set([e.lotId]) : new Set());
     setIsAddYieldOpen(true);
   }
 
   async function handleDelete(e: MemoryEvent) {
-    if (!confirm("Supprimer cet événement ?")) return;
     const id = e.id.slice(e.id.indexOf("-") + 1);
     if (e.type === "yield") await farm.actions.removeYield(id);
     else if (e.type === "expense") await farm.actions.removeExpense(id);
@@ -230,7 +308,7 @@ export default function MemoryPage() {
           <Button
             size="sm"
             className="gap-1.5 print:hidden"
-            onClick={() => { setEditingEvent(null); setIsAddYieldOpen(true); }}
+            onClick={openAddYieldModal}
           >
             <Plus className="w-3.5 h-3.5" />
             Récolte
@@ -311,11 +389,7 @@ export default function MemoryPage() {
                     </div>
                     <div className="flex items-center gap-2 mt-1">
                       <span className="text-[10px] text-muted">
-                        {new Date(event.dateISO).toLocaleDateString("fr-FR", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        })}
+                        {formatDateLong(event.dateISO)}
                       </span>
                       {event.lotName && (
                         <Badge variant="primary" className="text-[9px]">
@@ -354,144 +428,211 @@ export default function MemoryPage() {
       </div>
 
       {/* Add/Edit Yield modal */}
-      {isAddYieldOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground/20 backdrop-blur-sm"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setIsAddYieldOpen(false);
-              setEditingEvent(null);
-            }
-          }}
-        >
-          <div className="bg-card rounded-xl border border-border shadow-2xl w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold">
-                {editingEvent ? "Modifier la récolte" : "Enregistrer une récolte"}
-              </h2>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                onClick={() => { setIsAddYieldOpen(false); setEditingEvent(null); }}
-              >
-                <X className="w-4 h-4" />
-              </Button>
-            </div>
+      {isAddYieldOpen && (() => {
+        const previewQty = Number(yQuantite);
+        const previewSold = yQuantiteVendue.trim() !== "" ? Number(yQuantiteVendue) : undefined;
+        const previewPrice = yPrixVente.trim() !== "" ? Number(yPrixVente) : undefined;
+        const previewOilPct = yRendementHuile.trim() !== "" ? Number(yRendementHuile) : undefined;
+        const selectedLots = farm.lots.filter((l) => selectedLotIds.has(l.id));
+        const showAllocation = !editingEvent && selectedLots.length > 1 && Number.isFinite(previewQty) && previewQty > 0;
+        const allocationPreview = showAllocation ? allocateProportionally(previewQty, selectedLots) : [];
+        const previewRevenue =
+          previewSold !== undefined && previewPrice !== undefined && Number.isFinite(previewSold) && Number.isFinite(previewPrice)
+            ? previewSold * previewPrice
+            : undefined;
+        const previewOilKg =
+          Number.isFinite(previewQty) && previewQty > 0 && previewOilPct !== undefined && Number.isFinite(previewOilPct) && previewOilPct >= 0 && previewOilPct <= 100
+            ? (previewQty * previewOilPct) / 100
+            : undefined;
 
-            <form onSubmit={handleAddYield} className="space-y-3">
-              {!editingEvent && (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-muted">Parcelles (répartition auto)</label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {farm.lots.map((l) => {
-                      const isSel = selectedLotIds.has(l.id);
-                      return (
-                        <button
-                          key={l.id}
-                          type="button"
-                          onClick={() => {
-                            const next = new Set(selectedLotIds);
-                            if (next.has(l.id)) next.delete(l.id);
-                            else next.add(l.id);
-                            setSelectedLotIds(next);
-                          }}
-                          className={cn(
-                            "px-2.5 py-1 text-xs rounded-md border font-medium transition-colors",
-                            isSel
-                              ? "bg-primary text-primary-foreground border-primary"
-                              : "bg-card border-border text-muted hover:border-primary/40"
-                          )}
-                        >
-                          {l.nom}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {selectedLotIds.size === 0 && (
-                    <p className="text-[10px] text-danger font-medium">Sélectionnez au moins un lot</p>
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground/20 backdrop-blur-sm"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                closeYieldModal();
+              }
+            }}
+          >
+            <div className="bg-card rounded-xl border border-border shadow-2xl w-full max-w-md p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-semibold">
+                    {editingEvent ? "Modifier la récolte" : "Enregistrer une récolte"}
+                  </h2>
+                  {editingEvent?.lotName && (
+                    <p className="text-xs text-muted mt-0.5">Parcelle : {editingEvent.lotName}</p>
                   )}
                 </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-muted">Date</label>
-                  <Input type="date" value={yDate} onChange={(e) => setYDate(e.target.value)} required />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-muted">Quantité totale (kg)</label>
-                  <Input
-                    type="number"
-                    min="0"
-                    value={yQuantite}
-                    onChange={(e) => setYQuantite(e.target.value)}
-                    required
-                    placeholder="1200"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-muted">Qté vendue (kg)</label>
-                  <Input
-                    type="number"
-                    min="0"
-                    value={yQuantiteVendue}
-                    onChange={(e) => setYQuantiteVendue(e.target.value)}
-                    placeholder="Optionnel"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-muted">Prix (DT/kg)</label>
-                  <Input
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    value={yPrixVente}
-                    onChange={(e) => setYPrixVente(e.target.value)}
-                    placeholder="Optionnel"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-muted">Rendement huile (%)</label>
-                  <Input
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="100"
-                    value={yRendementHuile}
-                    onChange={(e) => setYRendementHuile(e.target.value)}
-                    placeholder="Optionnel"
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-2 pt-2">
                 <Button
-                  type="button"
-                  variant="outline"
-                  className="flex-1"
-                  onClick={() => { setIsAddYieldOpen(false); setEditingEvent(null); }}
-                  disabled={isSubmitting}
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={closeYieldModal}
                 >
-                  Annuler
-                </Button>
-                <Button
-                  type="submit"
-                  className="flex-1"
-                  disabled={
-                    isSubmitting || (!editingEvent && selectedLotIds.size === 0)
-                  }
-                >
-                  {isSubmitting ? "Enregistrement..." : "Enregistrer"}
+                  <X className="w-4 h-4" />
                 </Button>
               </div>
-            </form>
+
+              <form onSubmit={handleAddYield} className="space-y-3">
+                {formError && (
+                  <div className="rounded-md border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-danger">
+                    {formError}
+                  </div>
+                )}
+
+                {!editingEvent && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted">Parcelles (répartition auto par nb d'arbres)</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {farm.lots.map((l) => {
+                        const isSel = selectedLotIds.has(l.id);
+                        return (
+                          <button
+                            key={l.id}
+                            type="button"
+                            onClick={() => {
+                              const next = new Set(selectedLotIds);
+                              if (next.has(l.id)) next.delete(l.id);
+                              else next.add(l.id);
+                              setSelectedLotIds(next);
+                              setFormError(null);
+                            }}
+                            className={cn(
+                              "px-2.5 py-1 text-xs rounded-md border font-medium transition-colors",
+                              isSel
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "bg-card border-border text-muted hover:border-primary/40"
+                            )}
+                          >
+                            {l.nom}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {selectedLotIds.size === 0 && (
+                      <p className="text-[10px] text-danger font-medium">Sélectionnez au moins un lot</p>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted">Date</label>
+                    <Input type="date" value={yDate} onChange={(e) => setYDate(e.target.value)} required />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted">Quantité totale (kg)</label>
+                    <Input
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={yQuantite}
+                      onChange={(e) => setYQuantite(e.target.value)}
+                      required
+                      placeholder="1200"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted">Qté vendue (kg)</label>
+                    <Input
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={yQuantiteVendue}
+                      onChange={(e) => setYQuantiteVendue(e.target.value)}
+                      placeholder="Optionnel"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted">Prix (DT/kg)</label>
+                    <Input
+                      type="number"
+                      step="0.001"
+                      min="0"
+                      value={yPrixVente}
+                      onChange={(e) => setYPrixVente(e.target.value)}
+                      placeholder="Optionnel"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted">Rendement huile (%)</label>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="100"
+                      value={yRendementHuile}
+                      onChange={(e) => setYRendementHuile(e.target.value)}
+                      placeholder="Optionnel"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-muted">Note (optionnel)</label>
+                  <Input
+                    value={yNote}
+                    onChange={(e) => setYNote(e.target.value)}
+                    placeholder="Ex: Première cueillette, moulin X..."
+                  />
+                </div>
+
+                {(showAllocation || previewRevenue !== undefined || previewOilKg !== undefined) && (
+                  <div className="rounded-md border border-border bg-secondary/30 px-3 py-2 text-xs space-y-1">
+                    {(previewRevenue !== undefined || previewOilKg !== undefined) && (
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-foreground">
+                        {previewRevenue !== undefined && (
+                          <span>
+                            Revenu estimé : <strong>{formatMoneyDT(previewRevenue)}</strong>
+                          </span>
+                        )}
+                        {previewOilKg !== undefined && (
+                          <span>
+                            Huile estimée : <strong>{formatKg(previewOilKg)}</strong>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {showAllocation && (
+                      <div className="text-muted">
+                        Répartition :{" "}
+                        {allocationPreview
+                          .map((a) => `${a.lotName} (${formatKg(a.value)})`)
+                          .join(" · ")}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="flex-1"
+                    onClick={closeYieldModal}
+                    disabled={isSubmitting}
+                  >
+                    Annuler
+                  </Button>
+                  <Button
+                    type="submit"
+                    className="flex-1"
+                    disabled={
+                      isSubmitting || (!editingEvent && selectedLotIds.size === 0)
+                    }
+                  >
+                    {isSubmitting ? "Enregistrement..." : "Enregistrer"}
+                  </Button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </AppShell>
   );
 }

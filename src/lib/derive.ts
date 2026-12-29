@@ -13,19 +13,18 @@ export function todayISO() {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function farmTotals(state: FarmState, scenarioId?: UUID) {
+export function farmTotals(state: FarmState, scenarioId?: UUID, rainMm?: number) {
   const s = buildScenarioState(state, scenarioId);
   const tISO = todayISO();
 
   const totalTrees = s.lots.reduce((acc, l) => acc + l.nbArbres, 0);
   const totalInvestment = sumExpensesTotal(s);
 
-  const typeById = new Map(s.types.map((t) => [t.id, t]));
   const estimatedYearlyProductionKg = s.lots.reduce((acc, lot) => {
-    return acc + computeLotForecast(s, lot.id).yieldKg;
+    return acc + computeLotForecast(s, lot.id, rainMm).yieldKg;
   }, 0);
 
-  const estimatedRevenue = estimatedYearlyProductionKg * (s.settings.prixKgOlives || 0);
+  const estimatedRevenue = estimatedYearlyProductionKg * Math.max(0, s.settings.prixKgOlives || 0);
 
   // Coût annuel approx: dépenses “derniers 12 mois”
   const from12 = formatISO(subMonths(new Date(), 12), { representation: "date" });

@@ -68,7 +68,7 @@ export default function HomePage() {
     scenarios: farm.scenarios,
   };
 
-  const totals = farmTotals(state);
+  const totals = farmTotals(state, undefined, projectedRainMm);
   const insights = buildInsights(state, weather);
   const expensesSeries = expensesSeriesLast12Months(state).map((p) => ({
     ...p,

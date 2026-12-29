@@ -130,9 +130,13 @@ function AddExpensePanel({
   const [selectedLotIds, setSelectedLotIds] = React.useState<Set<string>>(new Set());
   const [note, setNote] = React.useState("");
 
+  function parseDecimal(val: string) {
+    return Number(val.trim().replace(",", "."));
+  }
+
   async function submit() {
-    if (!montant || Number(montant) <= 0) return;
-    const totalMontant = Number(montant);
+    const totalMontant = parseDecimal(montant);
+    if (!Number.isFinite(totalMontant) || totalMontant <= 0) return;
 
     if (selectedLotIds.size === 0) {
       await farm.actions.addExpense({
@@ -156,11 +160,20 @@ function AddExpensePanel({
         totalWeight += weight;
         return { lot: l, weight };
       });
-      for (const item of lotsWithWeights) {
-        const proportion = totalWeight > 0 ? item.weight / totalWeight : 1 / selectedLots.length;
+      let allocated = 0;
+      for (let i = 0; i < lotsWithWeights.length; i++) {
+        const item = lotsWithWeights[i];
+        let amount = 0;
+        if (i === lotsWithWeights.length - 1) {
+          amount = Number(Math.max(0, totalMontant - allocated).toFixed(3));
+        } else {
+          const proportion = totalWeight > 0 ? item.weight / totalWeight : 1 / selectedLots.length;
+          amount = Number((totalMontant * proportion).toFixed(3));
+          allocated += amount;
+        }
         await farm.actions.addExpense({
           dateISO,
-          montant: Number((totalMontant * proportion).toFixed(3)),
+          montant: amount,
           categorie,
           lotId: item.lot.id,
           note: note.trim() || undefined,
@@ -257,7 +270,7 @@ function AddExpensePanel({
 
         <Button
           onClick={submit}
-          disabled={!montant || Number(montant) <= 0}
+          disabled={!Number.isFinite(parseDecimal(montant)) || parseDecimal(montant) <= 0}
           className="w-full gap-2"
         >
           <Plus className="w-4 h-4" />
@@ -415,13 +428,14 @@ function ExpenseRow({
   const [note, setNote] = React.useState(d.note || "");
 
   async function handleSave() {
-    if (!montant || Number(montant) <= 0) return;
+    const parsedMontant = Number(montant.trim().replace(",", "."));
+    if (!Number.isFinite(parsedMontant) || parsedMontant <= 0) return;
     await farm.actions.updateExpense(d.id, {
-      montant: Number(montant),
+      montant: parsedMontant,
       dateISO,
       categorie,
-      lotId: lotId || undefined,
-      note: note.trim() || undefined,
+      lotId: lotId || null,
+      note: note.trim() || null,
     });
     setIsEditing(false);
   }
@@ -490,10 +504,7 @@ function ExpenseRow({
             variant="ghost"
             size="icon"
             className="h-7 w-7 text-danger"
-            onClick={() => {
-              if (confirm(`Supprimer cette dépense de ${formatMoneyDT(d.montant)} ?`))
-                farm.actions.removeExpense(d.id);
-            }}
+            onClick={() => farm.actions.removeExpense(d.id)}
           >
             <Trash2 className="w-3.5 h-3.5" />
           </Button>

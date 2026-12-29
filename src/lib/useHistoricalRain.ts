@@ -85,10 +85,12 @@ export function useHistoricalRain() {
     0.10, // Dec: 10%
   ];
 
-  const now = new Date();
-  const currentMonth = now.getMonth();
-  const currentDay = now.getDate();
-  const daysInCurrentMonth = new Date(now.getFullYear(), currentMonth + 1, 0).getDate();
+  // Utiliser la même date de fin que la requête archive (J-3) pour aligner numérateur et dénominateur
+  const refDate = new Date();
+  refDate.setDate(refDate.getDate() - 3);
+  const currentMonth = refDate.getMonth();
+  const currentDay = refDate.getDate();
+  const daysInCurrentMonth = new Date(refDate.getFullYear(), currentMonth + 1, 0).getDate();
   
   // Calculer le pourcentage de l'année écoulée "météorologiquement"
   let accumulatedWeight = 0;
@@ -98,8 +100,8 @@ export function useHistoricalRain() {
   // Ajouter la fraction du mois en cours
   accumulatedWeight += monthlyWeights[currentMonth] * (currentDay / daysInCurrentMonth);
 
-  // Éviter la division par zéro en tout début d'année
-  const safeWeight = Math.max(0.01, accumulatedWeight);
+  // Éviter la division par zéro et les projections aberrantes en tout début d'année
+  const safeWeight = Math.max(0.05, accumulatedWeight);
   const projectedRainMm = Math.round(ytdRainMm / safeWeight);
 
   return { ytdRainMm, projectedRainMm, history, loading };

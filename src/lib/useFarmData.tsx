@@ -27,6 +27,8 @@ import {
   updateTreatment as dbUpdateTreatment,
   deleteTreatment,
   updateYield as dbUpdateYield,
+  type ExpensePatch,
+  type YieldPatch,
 } from "@/lib/db";
 
 export function useFarmData() {
@@ -125,9 +127,21 @@ export function useFarmData() {
         const created = await createExpense(input);
         setDepenses((d) => [created, ...d]);
       },
-      async updateExpense(id: UUID, input: Partial<Omit<Expense, "id">>) {
+      async updateExpense(id: UUID, input: ExpensePatch) {
         await dbUpdateExpense(id, input);
-        setDepenses((d) => d.map((x) => (x.id === id ? { ...x, ...input } : x)));
+        setDepenses((d) =>
+          d.map((x) => {
+            if (x.id !== id) return x;
+            return {
+              ...x,
+              ...(input.dateISO !== undefined ? { dateISO: input.dateISO } : {}),
+              ...(input.montant !== undefined ? { montant: input.montant } : {}),
+              ...(input.categorie !== undefined ? { categorie: input.categorie } : {}),
+              ...(input.lotId !== undefined ? { lotId: input.lotId ?? undefined } : {}),
+              ...(input.note !== undefined ? { note: input.note ?? undefined } : {}),
+            };
+          })
+        );
       },
       async removeExpense(id: UUID) {
         if (!confirm("Supprimer cette dépense ?")) return;
@@ -160,9 +174,28 @@ export function useFarmData() {
         await deleteYield(id);
         setYields((prev) => prev.filter((x) => x.id !== id));
       },
-      async updateYield(id: UUID, input: Partial<Omit<YieldRecord, "id">>) {
+      async updateYield(id: UUID, input: YieldPatch) {
         await dbUpdateYield(id, input);
-        setYields((prev) => prev.map((x) => (x.id === id ? { ...x, ...input } : x)));
+        setYields((prev) =>
+          prev.map((x) => {
+            if (x.id !== id) return x;
+            return {
+              ...x,
+              ...(input.quantiteKg !== undefined ? { quantiteKg: input.quantiteKg } : {}),
+              ...(input.dateISO !== undefined ? { dateISO: input.dateISO } : {}),
+              ...(input.rendementHuilePct !== undefined
+                ? { rendementHuilePct: input.rendementHuilePct ?? undefined }
+                : {}),
+              ...(input.quantiteVendueKg !== undefined
+                ? { quantiteVendueKg: input.quantiteVendueKg ?? undefined }
+                : {}),
+              ...(input.prixVenteUnitaire !== undefined
+                ? { prixVenteUnitaire: input.prixVenteUnitaire ?? undefined }
+                : {}),
+              ...(input.note !== undefined ? { note: input.note ?? undefined } : {}),
+            };
+          })
+        );
       },
     }),
     [settingsRowId],

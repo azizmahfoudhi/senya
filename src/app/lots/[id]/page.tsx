@@ -52,6 +52,14 @@ export default function LotDetailPage() {
   const [editCroissance, setEditCroissance] = useState(lot?.etatCroissance ?? 3);
   const [editDate, setEditDate] = useState(lot?.datePlantationISO || "");
 
+  if (farm.loading) {
+    return (
+      <AppShell title="Chargement...">
+        <p className="text-sm text-muted animate-pulse">Chargement de la parcelle...</p>
+      </AppShell>
+    );
+  }
+
   if (!lot) {
     return (
       <AppShell title="Lot introuvable">
@@ -172,7 +180,17 @@ export default function LotDetailPage() {
                 variant="outline"
                 size="sm"
                 className="gap-1.5 shrink-0"
-                onClick={() => setIsEditing(!isEditing)}
+                onClick={() => {
+                  if (!isEditing) {
+                    setEditNom(lot.nom);
+                    setEditTypeId(lot.typeId);
+                    setEditNb(String(lot.nbArbres));
+                    setEditIrrig(lot.irrigation);
+                    setEditCroissance(lot.etatCroissance ?? 3);
+                    setEditDate(lot.datePlantationISO);
+                  }
+                  setIsEditing(!isEditing);
+                }}
               >
                 {isEditing ? (
                   <>

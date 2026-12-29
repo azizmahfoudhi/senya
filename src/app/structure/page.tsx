@@ -16,6 +16,7 @@ import {
   TableRow,
 } from "@/components/ui/Table";
 import { useFarmData } from "@/lib/useFarmData";
+import { useHistoricalRain } from "@/lib/useHistoricalRain";
 import { computeLotHealth, computeLotForecast } from "@/lib/intelligence";
 import {
   CheckCircle2,
@@ -33,6 +34,7 @@ import { cn } from "@/lib/cn";
 
 export default function StructurePage() {
   const farm = useFarmData();
+  const { projectedRainMm } = useHistoricalRain();
   const [isAddingLot, setIsAddingLot] = React.useState(false);
   const [editingTypeId, setEditingTypeId] = React.useState<string | null>(null);
   const [editMaxYield, setEditMaxYield] = React.useState("");
@@ -58,10 +60,10 @@ export default function StructurePage() {
     const totalTrees = typeLots.reduce((sum, l) => sum + l.nbArbres, 0);
     let avgHealth = 0;
     let totalActualYield = 0;
-    if (typeLots.length > 0) {
+    if (typeLots.length > 0 && totalTrees > 0) {
       typeLots.forEach((l) => {
-        const h = computeLotHealth(farm, l.id);
-        const f = computeLotForecast(farm, l.id);
+        const h = computeLotHealth(farm, l.id, projectedRainMm);
+        const f = computeLotForecast(farm, l.id, projectedRainMm);
         avgHealth += h.total * l.nbArbres;
         totalActualYield += f.yieldKg;
       });
@@ -327,7 +329,10 @@ function SettingsCard({ farm }: { farm: ReturnType<typeof useFarmData> }) {
               inputMode="decimal"
               className="pr-10"
               defaultValue={String(farm.settings.surfaceHa ?? 0)}
-              onBlur={(e) => handleSave({ surfaceHa: Number(e.target.value || 0) })}
+              onBlur={(e) => {
+                const v = Number(e.target.value.trim().replace(",", "."));
+                if (Number.isFinite(v) && v >= 0) handleSave({ surfaceHa: v });
+              }}
             />
             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted font-medium">
               ha
@@ -342,7 +347,10 @@ function SettingsCard({ farm }: { farm: ReturnType<typeof useFarmData> }) {
               inputMode="decimal"
               className="pr-12"
               defaultValue={String(farm.settings.prixKgOlives ?? 0)}
-              onBlur={(e) => handleSave({ prixKgOlives: Number(e.target.value || 0) })}
+              onBlur={(e) => {
+                const v = Number(e.target.value.trim().replace(",", "."));
+                if (Number.isFinite(v) && v >= 0) handleSave({ prixKgOlives: v });
+              }}
             />
             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted font-medium">
               DT/kg
@@ -357,9 +365,10 @@ function SettingsCard({ farm }: { farm: ReturnType<typeof useFarmData> }) {
               inputMode="decimal"
               className="pr-10"
               defaultValue={String(farm.settings.pluviometrieAnnuelleMm ?? 300)}
-              onBlur={(e) =>
-                handleSave({ pluviometrieAnnuelleMm: Number(e.target.value || 300) })
-              }
+              onBlur={(e) => {
+                const v = Number(e.target.value.trim().replace(",", "."));
+                if (Number.isFinite(v) && v >= 0) handleSave({ pluviometrieAnnuelleMm: v });
+              }}
             />
             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted font-medium">
               mm

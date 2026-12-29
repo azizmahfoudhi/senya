@@ -176,9 +176,7 @@ function LotRow({
   }
 
   async function handleDelete() {
-    if (confirm(`Supprimer le lot "${lot.nom}" ? Cette action est irréversible.`)) {
-      await farm.actions.removeBatch(lot.id);
-    }
+    await farm.actions.removeBatch(lot.id);
   }
 
   return (

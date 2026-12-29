@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/Table";
 import { formatKg, formatMoneyDT } from "@/lib/format";
 import { useFarmData } from "@/lib/useFarmData";
+import { useHistoricalRain } from "@/lib/useHistoricalRain";
 import {
   computeLotForecast,
   computeMultiYearForecast,
@@ -36,6 +37,7 @@ type Tab = "season" | "multiyear";
 
 export default function ProjectionsPage() {
   const farm = useFarmData();
+  const { projectedRainMm } = useHistoricalRain();
   const [activeTab, setActiveTab] = React.useState<Tab>("season");
 
   const baseState = {
@@ -50,7 +52,7 @@ export default function ProjectionsPage() {
 
   const forecasts = farm.lots.map((l) => ({
     lot: l,
-    forecast: computeLotForecast(baseState, l.id),
+    forecast: computeLotForecast(baseState, l.id, projectedRainMm),
   }));
 
   let totalYield = 0;
@@ -66,7 +68,7 @@ export default function ProjectionsPage() {
   });
 
   const revenue = totalProfit + totalCost;
-  const multiYear = computeMultiYearForecast(baseState, 15);
+  const multiYear = computeMultiYearForecast(baseState, 15, projectedRainMm);
 
   const confidenceVariant = (c: string) =>
     c === "Élevée" ? "success" : c === "Moyenne" ? "warning" : "muted";
@@ -165,7 +167,7 @@ export default function ProjectionsPage() {
                   </TableHeader>
                   <TableBody>
                     {forecasts.map(({ lot, forecast }) => {
-                      const lotRevenue = forecast.yieldKg * (farm.settings.prixKgOlives || 1);
+                      const lotRevenue = forecast.yieldKg * Math.max(0, farm.settings.prixKgOlives || 0);
                       return (
                         <TableRow key={lot.id}>
                           <TableCell className="font-medium">{lot.nom}</TableCell>

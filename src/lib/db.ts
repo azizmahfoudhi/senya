@@ -257,11 +257,24 @@ export async function deleteExpense(id: UUID) {
   if (error) throw error;
 }
 
+export type YieldPatch = {
+  quantiteKg?: number;
+  dateISO?: string;
+  rendementHuilePct?: number | null;
+  quantiteVendueKg?: number | null;
+  prixVenteUnitaire?: number | null;
+  note?: string | null;
+};
+
 export async function listYields(): Promise<YieldRecord[]> {
   const sb = supabaseBrowser();
-  const { data, error } = await sb.from("yields").select("*");
+  const { data, error } = await sb.from("yields").select("*").order("created_at", { ascending: false });
   if (error) throw error;
   return (data as any[]).map(mapYield);
+}
+
+function isMissingColumnError(error: { code?: string; message?: string } | null | undefined) {
+  return Boolean(error && (error.code === "PGRST204" || /column .* does not exist/i.test(error.message ?? "")));
 }
 
 export async function createYield(input: Omit<YieldRecord, "id">) {
@@ -269,7 +282,7 @@ export async function createYield(input: Omit<YieldRecord, "id">) {
   const fullPayload = {
     lot_id: input.lotId,
     quantite_kg: input.quantiteKg,
-    annee: new Date(input.dateISO).getUTCFullYear().toString(),
+    annee: input.dateISO.slice(0, 4),
     date_iso: input.dateISO,
     rendement_huile_pct: input.rendementHuilePct ?? null,
     quantite_vendue_kg: input.quantiteVendueKg ?? null,
@@ -278,13 +291,21 @@ export async function createYield(input: Omit<YieldRecord, "id">) {
   };
   let result = await sb.from("yields").insert(fullPayload).select("*").single();
 
-  if (result.error && (result.error.code === "PGRST204" || /column .* does not exist/i.test(result.error.message))) {
-    const { date_iso, ...corePayload } = fullPayload;
+  if (isMissingColumnError(result.error)) {
+    const hasExtendedData =
+      input.rendementHuilePct !== undefined
+      || input.quantiteVendueKg !== undefined
+      || input.prixVenteUnitaire !== undefined;
+    if (hasExtendedData) {
+      throw new Error(
+        "La base Supabase n'est pas à jour (colonnes de vente/huile manquantes). Appliquez la migration supabase/migrations/20261224_harvest_records.sql."
+      );
+    }
     result = await sb.from("yields").insert({
-      lot_id: corePayload.lot_id,
-      quantite_kg: corePayload.quantite_kg,
-      annee: corePayload.annee,
-      note: corePayload.note,
+      lot_id: fullPayload.lot_id,
+      quantite_kg: fullPayload.quantite_kg,
+      annee: fullPayload.annee,
+      note: fullPayload.note,
     }).select("*").single();
   }
 
@@ -298,12 +319,12 @@ export async function deleteYield(id: UUID) {
   if (error) throw error;
 }
 
-export async function updateYield(id: UUID, input: Partial<Omit<YieldRecord, "id">>) {
+export async function updateYield(id: UUID, input: YieldPatch) {
   const sb = supabaseBrowser();
   const payload: any = {};
   if (input.quantiteKg !== undefined) payload.quantite_kg = input.quantiteKg;
   if (input.dateISO !== undefined) {
-    payload.annee = new Date(input.dateISO).getUTCFullYear().toString();
+    payload.annee = input.dateISO.slice(0, 4);
     payload.date_iso = input.dateISO;
   }
   if (input.rendementHuilePct !== undefined) payload.rendement_huile_pct = input.rendementHuilePct;
@@ -312,7 +333,16 @@ export async function updateYield(id: UUID, input: Partial<Omit<YieldRecord, "id
   if (input.note !== undefined) payload.note = input.note;
 
   let result = await sb.from("yields").update(payload).eq("id", id);
-  if (result.error && (result.error.code === "PGRST204" || /column .* does not exist/i.test(result.error.message))) {
+  if (isMissingColumnError(result.error)) {
+    const hasExtendedData =
+      input.rendementHuilePct != null
+      || input.quantiteVendueKg != null
+      || input.prixVenteUnitaire != null;
+    if (hasExtendedData) {
+      throw new Error(
+        "La base Supabase n'est pas à jour (colonnes de vente/huile manquantes). Appliquez la migration supabase/migrations/20261224_harvest_records.sql."
+      );
+    }
     const fallbackPayload = { ...payload };
     delete fallbackPayload.date_iso;
     delete fallbackPayload.rendement_huile_pct;
@@ -354,7 +384,15 @@ export async function updateBatch(id: UUID, input: Partial<Omit<Batch, "id">>) {
   if (error) throw error;
 }
 
-export async function updateExpense(id: UUID, input: Partial<Omit<Expense, "id">>) {
+export type ExpensePatch = {
+  dateISO?: string;
+  montant?: number;
+  categorie?: Expense["categorie"];
+  lotId?: UUID | null;
+  note?: string | null;
+};
+
+export async function updateExpense(id: UUID, input: ExpensePatch) {
   const sb = supabaseBrowser();
   const payload: any = {};
   if (input.dateISO !== undefined) payload.date = input.dateISO;
